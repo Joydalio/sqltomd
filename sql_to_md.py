@@ -1,3 +1,4 @@
+import datetime
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -111,3 +112,46 @@ def build_markdown(generated_at: str, results: list[FileResult]) -> str:
         lines.append("")
 
     return "\n".join(lines)
+
+
+def run(base_dir: Path) -> tuple[Path, list[str]]:
+    warnings: list[str] = []
+    results: list[FileResult] = []
+
+    for path in find_sql_files(base_dir):
+        relpath = path.relative_to(base_dir).as_posix()
+        try:
+            sql_text = read_sql_text(path)
+        except UnicodeDecodeError as exc:
+            msg = f"{relpath}: {exc}"
+            warnings.append(msg)
+            results.append(FileResult(relpath, [], None, str(exc)))
+            continue
+        tables = extract_tables(sql_text)
+        results.append(FileResult(relpath, tables, sql_text, None))
+
+    generated_at = datetime.datetime.now().strftime("%Y-%m-%d %H:%M")
+    markdown = build_markdown(generated_at, results)
+
+    today = datetime.date.today().isoformat()
+    output_path = base_dir / f"sql_summary_{today}.md"
+    output_path.write_text(markdown, encoding="utf-8")
+
+    return output_path, warnings
+
+
+if __name__ == "__main__":
+    base_dir = Path(__file__).resolve().parent
+    try:
+        output_path, warnings = run(base_dir)
+    except Exception as exc:  # keep the console window open on unexpected errors
+        print(f"오류 발생: {exc}")
+        input("아무 키나 눌러 종료...")
+        raise SystemExit(1)
+
+    print(f"완료: {output_path}")
+    if warnings:
+        print(f"경고 {len(warnings)}건:")
+        for w in warnings:
+            print(f"  - {w}")
+    input("완료. 아무 키나 눌러 종료...")

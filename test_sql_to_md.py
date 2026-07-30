@@ -1,7 +1,15 @@
+import datetime
 import tempfile
 from pathlib import Path
 
-from sql_to_md import FileResult, build_markdown, extract_tables, find_sql_files, read_sql_text
+from sql_to_md import (
+    FileResult,
+    build_markdown,
+    extract_tables,
+    find_sql_files,
+    read_sql_text,
+    run,
+)
 
 
 def test_find_sql_files_recursive_and_sorted():
@@ -109,6 +117,36 @@ def test_build_markdown_no_files():
     assert "SQL 파일을 찾지 못했습니다" in md
 
 
+def test_run_creates_output_with_good_and_bad_files():
+    with tempfile.TemporaryDirectory() as tmp:
+        base = Path(tmp)
+        (base / "good.sql").write_text("SELECT * FROM users", encoding="utf-8")
+        (base / "bad.sql").write_bytes(b"\xff\xfe\x00\xff\x81\x00garbage\xfe")
+
+        output_path, warnings = run(base)
+
+        today = datetime.date.today().isoformat()
+        assert output_path.name == f"sql_summary_{today}.md"
+        assert output_path.parent == base
+        content = output_path.read_text(encoding="utf-8")
+        assert "## good.sql" in content
+        assert "**사용 테이블:** users" in content
+        assert "## bad.sql" in content
+        assert "⚠️ 읽기 실패" in content
+        assert len(warnings) == 1
+        assert "bad.sql" in warnings[0]
+
+
+def test_run_no_sql_files():
+    with tempfile.TemporaryDirectory() as tmp:
+        base = Path(tmp)
+        output_path, warnings = run(base)
+
+        content = output_path.read_text(encoding="utf-8")
+        assert "SQL 파일을 찾지 못했습니다" in content
+        assert warnings == []
+
+
 def run_all():
     test_find_sql_files_recursive_and_sorted()
     test_read_sql_text_utf8()
@@ -119,7 +157,9 @@ def run_all():
     test_extract_tables_schema_qualified_and_dedup()
     test_build_markdown_success_and_error_files()
     test_build_markdown_no_files()
-    print("Task 2-4 tests: OK")
+    test_run_creates_output_with_good_and_bad_files()
+    test_run_no_sql_files()
+    print("All tests: OK")
 
 
 if __name__ == "__main__":
