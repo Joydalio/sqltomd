@@ -1,7 +1,7 @@
 import tempfile
 from pathlib import Path
 
-from sql_to_md import extract_tables, find_sql_files, read_sql_text
+from sql_to_md import FileResult, build_markdown, extract_tables, find_sql_files, read_sql_text
 
 
 def test_find_sql_files_recursive_and_sorted():
@@ -73,6 +73,42 @@ def test_extract_tables_schema_qualified_and_dedup():
     assert extract_tables(sql) == ["dbo.orders", "dbo.orders_backup"]
 
 
+def test_build_markdown_success_and_error_files():
+    results = [
+        FileResult(
+            relpath="queries/get_users.sql",
+            tables=["user_roles", "users"],
+            sql_text="SELECT * FROM users JOIN user_roles",
+            error=None,
+        ),
+        FileResult(
+            relpath="broken/bad.sql",
+            tables=[],
+            sql_text=None,
+            error="could not decode file",
+        ),
+    ]
+
+    md = build_markdown("2026-07-30 14:32", results)
+
+    assert "# SQL 요약" in md
+    assert "2026-07-30 14:32" in md
+    assert "총 2개 파일" in md
+    assert "[queries/get_users.sql](#queries-get-users-sql)" in md
+    assert '<a id="queries-get-users-sql"></a>' in md
+    assert "## queries/get_users.sql" in md
+    assert "**사용 테이블:** user_roles, users" in md
+    assert "```sql\nSELECT * FROM users JOIN user_roles\n```" in md
+    assert '<a id="broken-bad-sql"></a>' in md
+    assert "## broken/bad.sql" in md
+    assert "⚠️ 읽기 실패: could not decode file" in md
+
+
+def test_build_markdown_no_files():
+    md = build_markdown("2026-07-30 14:32", [])
+    assert "SQL 파일을 찾지 못했습니다" in md
+
+
 def run_all():
     test_find_sql_files_recursive_and_sorted()
     test_read_sql_text_utf8()
@@ -81,7 +117,9 @@ def run_all():
     test_extract_tables_simple_select()
     test_extract_tables_joins_and_aliases()
     test_extract_tables_schema_qualified_and_dedup()
-    print("Task 2-3 tests: OK")
+    test_build_markdown_success_and_error_files()
+    test_build_markdown_no_files()
+    print("Task 2-4 tests: OK")
 
 
 if __name__ == "__main__":

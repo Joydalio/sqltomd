@@ -1,3 +1,4 @@
+from dataclasses import dataclass
 from pathlib import Path
 
 import sqlparse
@@ -62,3 +63,51 @@ def extract_tables(sql_text: str) -> list[str]:
             if is_from_or_join and i + 1 < len(tokens):
                 tables.update(_table_names_from_token(tokens[i + 1]))
     return sorted(tables)
+
+
+@dataclass
+class FileResult:
+    relpath: str
+    tables: list[str]
+    sql_text: str | None
+    error: str | None
+
+
+def _anchor(relpath: str) -> str:
+    return (
+        relpath.lower()
+        .replace("/", "-")
+        .replace(".", "-")
+        .replace(" ", "-")
+        .replace("_", "-")
+    )
+
+
+def build_markdown(generated_at: str, results: list[FileResult]) -> str:
+    lines = ["# SQL 요약", "", f"생성일시: {generated_at}", f"총 {len(results)}개 파일", ""]
+
+    if not results:
+        lines.append("SQL 파일을 찾지 못했습니다.")
+        return "\n".join(lines)
+
+    lines.append("## 목차")
+    for r in results:
+        lines.append(f"- [{r.relpath}](#{_anchor(r.relpath)})")
+    lines.append("")
+
+    for r in results:
+        lines.append(f'<a id="{_anchor(r.relpath)}"></a>')
+        lines.append("")
+        lines.append(f"## {r.relpath}")
+        lines.append("")
+        if r.error:
+            lines.append(f"⚠️ 읽기 실패: {r.error}")
+        else:
+            lines.append(f"**사용 테이블:** {', '.join(r.tables) if r.tables else '(없음)'}")
+            lines.append("")
+            lines.append("```sql")
+            lines.append(r.sql_text)
+            lines.append("```")
+        lines.append("")
+
+    return "\n".join(lines)
