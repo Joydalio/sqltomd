@@ -1,5 +1,6 @@
 import base64
 import datetime
+import os
 import sys
 import tempfile
 from dataclasses import dataclass
@@ -582,8 +583,22 @@ from sqlparse.sql import Identifier, IdentifierList
 from sqlparse.tokens import Keyword
 
 
-def find_sql_files(base_dir: Path) -> list[Path]:
-    files = [p for p in base_dir.rglob("*.sql") if p.is_file()]
+def find_sql_files(base_dir: Path, on_error=None) -> list[Path]:
+    # os.walk (not rglob) so an unreadable subfolder is skipped instead of
+    # aborting the whole search: it hands the error to onerror and walks on.
+    # Directories are never yielded as filenames, so a folder literally named
+    # "*.sql" (DBeaver's metadata) can't be mistaken for a file.
+    files: list[Path] = []
+
+    def _walk_error(exc: OSError) -> None:
+        if on_error is not None:
+            on_error(f"{exc.filename}: {exc}")
+
+    for dirpath, _dirnames, filenames in os.walk(base_dir, onerror=_walk_error):
+        for name in filenames:
+            if name.lower().endswith(".sql"):
+                files.append(Path(dirpath) / name)
+
     files.sort(key=lambda p: p.relative_to(base_dir).as_posix())
     return files
 
@@ -693,16 +708,17 @@ def run(base_dir: Path) -> tuple[Path, list[str]]:
     warnings: list[str] = []
     results: list[FileResult] = []
 
-    for path in find_sql_files(base_dir):
+    for path in find_sql_files(base_dir, on_error=warnings.append):
         relpath = path.relative_to(base_dir).as_posix()
+        # Any single bad file (locked, undecodable, unparseable) is recorded
+        # and skipped rather than killing the whole run.
         try:
             sql_text = read_sql_text(path)
-        except (OSError, UnicodeDecodeError) as exc:
-            msg = f"{relpath}: {exc}"
-            warnings.append(msg)
+            tables = extract_tables(sql_text)
+        except Exception as exc:
+            warnings.append(f"{relpath}: {exc}")
             results.append(FileResult(relpath, [], None, str(exc)))
             continue
-        tables = extract_tables(sql_text)
         results.append(FileResult(relpath, tables, sql_text, None))
 
     generated_at = datetime.datetime.now().strftime("%Y-%m-%d %H:%M")

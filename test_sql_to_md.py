@@ -41,6 +41,27 @@ def test_find_sql_files_ignores_directories_named_like_sql_files():
         assert [p.relative_to(base).as_posix() for p in result] == ["real.sql"]
 
 
+def test_find_sql_files_is_case_insensitive():
+    with tempfile.TemporaryDirectory() as tmp:
+        base = Path(tmp)
+        (base / "UPPER.SQL").write_text("SELECT 1", encoding="utf-8")
+        (base / "mixed.Sql").write_text("SELECT 2", encoding="utf-8")
+
+        result = find_sql_files(base)
+
+        assert sorted(p.name for p in result) == ["UPPER.SQL", "mixed.Sql"]
+
+
+def test_find_sql_files_reports_walk_errors_instead_of_raising():
+    problems = []
+    missing = Path(tempfile.gettempdir()) / "sql_to_md_definitely_not_here"
+
+    result = find_sql_files(missing, on_error=problems.append)
+
+    assert result == []
+    assert len(problems) == 1
+
+
 def test_read_sql_text_utf8():
     with tempfile.TemporaryDirectory() as tmp:
         path = Path(tmp) / "utf8.sql"
@@ -176,6 +197,36 @@ def test_run_survives_directory_matching_sql_glob():
         assert warnings == []
 
 
+def test_run_skips_file_whose_parsing_explodes():
+    import sql_to_md
+
+    with tempfile.TemporaryDirectory() as tmp:
+        base = Path(tmp)
+        (base / "boom.sql").write_text("SELECT 1", encoding="utf-8")
+        (base / "fine.sql").write_text("SELECT * FROM users", encoding="utf-8")
+
+        original = sql_to_md.extract_tables
+
+        def exploding(sql_text):
+            if "SELECT 1" in sql_text:
+                raise RuntimeError("parser blew up")
+            return original(sql_text)
+
+        sql_to_md.extract_tables = exploding
+        try:
+            output_path, warnings = run(base)
+        finally:
+            sql_to_md.extract_tables = original
+
+        content = output_path.read_text(encoding="utf-8")
+        assert "## fine.sql" in content
+        assert "**사용 테이블:** users" in content
+        assert "## boom.sql" in content
+        assert "parser blew up" in content
+        assert len(warnings) == 1
+        assert "boom.sql" in warnings[0]
+
+
 def test_run_no_sql_files():
     with tempfile.TemporaryDirectory() as tmp:
         base = Path(tmp)
@@ -189,6 +240,8 @@ def test_run_no_sql_files():
 def run_all():
     test_find_sql_files_recursive_and_sorted()
     test_find_sql_files_ignores_directories_named_like_sql_files()
+    test_find_sql_files_is_case_insensitive()
+    test_find_sql_files_reports_walk_errors_instead_of_raising()
     test_read_sql_text_utf8()
     test_read_sql_text_strips_utf8_bom()
     test_read_sql_text_cp949_fallback()
@@ -200,6 +253,7 @@ def run_all():
     test_build_markdown_no_files()
     test_run_creates_output_with_good_and_bad_files()
     test_run_survives_directory_matching_sql_glob()
+    test_run_skips_file_whose_parsing_explodes()
     test_run_no_sql_files()
     print("All tests: OK")
 
