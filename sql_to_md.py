@@ -583,7 +583,7 @@ from sqlparse.tokens import Keyword
 
 
 def find_sql_files(base_dir: Path) -> list[Path]:
-    files = list(base_dir.rglob("*.sql"))
+    files = [p for p in base_dir.rglob("*.sql") if p.is_file()]
     files.sort(key=lambda p: p.relative_to(base_dir).as_posix())
     return files
 
@@ -697,7 +697,7 @@ def run(base_dir: Path) -> tuple[Path, list[str]]:
         relpath = path.relative_to(base_dir).as_posix()
         try:
             sql_text = read_sql_text(path)
-        except UnicodeDecodeError as exc:
+        except (OSError, UnicodeDecodeError) as exc:
             msg = f"{relpath}: {exc}"
             warnings.append(msg)
             results.append(FileResult(relpath, [], None, str(exc)))

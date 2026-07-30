@@ -28,6 +28,19 @@ def test_find_sql_files_recursive_and_sorted():
         ]
 
 
+def test_find_sql_files_ignores_directories_named_like_sql_files():
+    # Reproduces a real case: DBeaver's workspace metadata contains a
+    # directory literally named "org.jkiss.dbeaver.model.sql".
+    with tempfile.TemporaryDirectory() as tmp:
+        base = Path(tmp)
+        (base / "org.jkiss.dbeaver.model.sql").mkdir()
+        (base / "real.sql").write_text("SELECT 1", encoding="utf-8")
+
+        result = find_sql_files(base)
+
+        assert [p.relative_to(base).as_posix() for p in result] == ["real.sql"]
+
+
 def test_read_sql_text_utf8():
     with tempfile.TemporaryDirectory() as tmp:
         path = Path(tmp) / "utf8.sql"
@@ -145,6 +158,24 @@ def test_run_creates_output_with_good_and_bad_files():
         assert "bad.sql" in warnings[0]
 
 
+def test_run_survives_directory_matching_sql_glob():
+    # Reproduces a real user report: DBeaver's workspace has a *directory*
+    # named "org.jkiss.dbeaver.model.sql", which used to match the *.sql
+    # glob and then blow up with PermissionError when opened as a file.
+    with tempfile.TemporaryDirectory() as tmp:
+        base = Path(tmp)
+        (base / "org.jkiss.dbeaver.model.sql").mkdir()
+        (base / "real.sql").write_text("SELECT * FROM users", encoding="utf-8")
+
+        output_path, warnings = run(base)
+
+        content = output_path.read_text(encoding="utf-8")
+        assert "## real.sql" in content
+        assert "**사용 테이블:** users" in content
+        assert "dbeaver" not in content
+        assert warnings == []
+
+
 def test_run_no_sql_files():
     with tempfile.TemporaryDirectory() as tmp:
         base = Path(tmp)
@@ -157,6 +188,7 @@ def test_run_no_sql_files():
 
 def run_all():
     test_find_sql_files_recursive_and_sorted()
+    test_find_sql_files_ignores_directories_named_like_sql_files()
     test_read_sql_text_utf8()
     test_read_sql_text_strips_utf8_bom()
     test_read_sql_text_cp949_fallback()
@@ -167,6 +199,7 @@ def run_all():
     test_build_markdown_success_and_error_files()
     test_build_markdown_no_files()
     test_run_creates_output_with_good_and_bad_files()
+    test_run_survives_directory_matching_sql_glob()
     test_run_no_sql_files()
     print("All tests: OK")
 
