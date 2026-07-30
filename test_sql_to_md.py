@@ -1,7 +1,7 @@
 import tempfile
 from pathlib import Path
 
-from sql_to_md import find_sql_files, read_sql_text
+from sql_to_md import extract_tables, find_sql_files, read_sql_text
 
 
 def test_find_sql_files_recursive_and_sorted():
@@ -49,12 +49,39 @@ def test_read_sql_text_raises_when_undecodable():
             raise AssertionError("expected UnicodeDecodeError")
 
 
+def test_extract_tables_simple_select():
+    sql = "SELECT id, name FROM users"
+    assert extract_tables(sql) == ["users"]
+
+
+def test_extract_tables_joins_and_aliases():
+    sql = """
+        SELECT u.id, r.role_name
+        FROM users u
+        INNER JOIN user_roles r ON u.role_id = r.id
+        LEFT JOIN audit_log a ON a.user_id = u.id
+    """
+    assert extract_tables(sql) == ["audit_log", "user_roles", "users"]
+
+
+def test_extract_tables_schema_qualified_and_dedup():
+    sql = """
+        SELECT * FROM dbo.orders o
+        JOIN dbo.orders_backup ob ON o.id = ob.id
+        JOIN dbo.orders o2 ON o.parent_id = o2.id
+    """
+    assert extract_tables(sql) == ["dbo.orders", "dbo.orders_backup"]
+
+
 def run_all():
     test_find_sql_files_recursive_and_sorted()
     test_read_sql_text_utf8()
     test_read_sql_text_cp949_fallback()
     test_read_sql_text_raises_when_undecodable()
-    print("Task 2 tests: OK")
+    test_extract_tables_simple_select()
+    test_extract_tables_joins_and_aliases()
+    test_extract_tables_schema_qualified_and_dedup()
+    print("Task 2-3 tests: OK")
 
 
 if __name__ == "__main__":
