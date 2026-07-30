@@ -36,6 +36,14 @@ def test_read_sql_text_utf8():
         assert read_sql_text(path) == "SELECT '한글' FROM t"
 
 
+def test_read_sql_text_strips_utf8_bom():
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / "bom.sql"
+        path.write_bytes(b"\xef\xbb\xbf" + "SELECT '한글' FROM t".encode("utf-8"))
+
+        assert read_sql_text(path) == "SELECT '한글' FROM t"
+
+
 def test_read_sql_text_cp949_fallback():
     with tempfile.TemporaryDirectory() as tmp:
         path = Path(tmp) / "cp949.sql"
@@ -150,6 +158,7 @@ def test_run_no_sql_files():
 def run_all():
     test_find_sql_files_recursive_and_sorted()
     test_read_sql_text_utf8()
+    test_read_sql_text_strips_utf8_bom()
     test_read_sql_text_cp949_fallback()
     test_read_sql_text_raises_when_undecodable()
     test_extract_tables_simple_select()
